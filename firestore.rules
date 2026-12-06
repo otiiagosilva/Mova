@@ -1,0 +1,257 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny all paths unless explicitly matched below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwnerId(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidOptionalTime(val) {
+      return val is string && (val == '' || (val.size() == 5 && val.matches('^([01]\\d|2[0-3]):[0-5]\\d$')));
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'name', 'email', 'language', 'currency', 'dateFormat', 'timezone', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'uid', 'name', 'email', 'language', 'currency', 'dateFormat', 'timezone', 'createdAt', 'updatedAt'
+      ]) &&
+      data.uid == userId &&
+      data.uid == request.auth.uid &&
+      isValidId(data.uid) &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+      data.language == 'pt-BR' &&
+      data.currency == 'BRL' &&
+      data.dateFormat == 'DD/MM/YYYY' &&
+      data.timezone == 'America/Sao_Paulo' &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCompany(data, companyId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'name', 'status', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'ownerId', 'name', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.id == companyId && isValidId(data.id) &&
+      data.ownerId == request.auth.uid && isValidId(data.ownerId) &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+      data.status in ['active', 'inactive'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidBankAccount(data, accountId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'bankCode', 'bankName', 'nickname', 'accountType', 'initialBalanceCents', 'status', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'ownerId', 'bankCode', 'bankName', 'nickname', 'accountType', 'initialBalanceCents', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.id == accountId && isValidId(data.id) &&
+      data.ownerId == request.auth.uid && isValidId(data.ownerId) &&
+      data.bankCode is string && data.bankCode.size() >= 1 && data.bankCode.size() <= 20 &&
+      data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 80 &&
+      data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 80 &&
+      data.accountType in ['corrente', 'poupanca', 'digital', 'carteira'] &&
+      data.initialBalanceCents is int && data.initialBalanceCents >= -1000000000 && data.initialBalanceCents <= 1000000000 &&
+      data.status in ['active', 'inactive'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidWorkRecord(data, recordId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'companyId', 'companyName', 'date', 'unpaidBreakMinutes',
+        'grossAmountCents', 'transportExpenseCents', 'foodExpenseCents', 'otherExpenseCents',
+        'notes', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'ownerId', 'companyId', 'companyName', 'bankAccountId', 'date', 'startTime', 'endTime',
+        'unpaidBreakMinutes', 'grossAmountCents', 'transportExpenseCents', 'foodExpenseCents',
+        'otherExpenseCents', 'notes', 'createdAt', 'updatedAt'
+      ]) &&
+      data.id == recordId && isValidId(data.id) &&
+      data.ownerId == request.auth.uid && isValidId(data.ownerId) &&
+      isValidId(data.companyId) &&
+      data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 120 &&
+      (!('bankAccountId' in data) || data.bankAccountId == '' || isValidId(data.bankAccountId)) &&
+      data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+      (!('startTime' in data) || isValidOptionalTime(data.startTime)) &&
+      (!('endTime' in data) || isValidOptionalTime(data.endTime)) &&
+      data.unpaidBreakMinutes is int && data.unpaidBreakMinutes >= 0 && data.unpaidBreakMinutes <= 1440 &&
+      data.grossAmountCents is int && data.grossAmountCents >= 0 && data.grossAmountCents <= 1000000000 &&
+      data.transportExpenseCents is int && data.transportExpenseCents >= 0 && data.transportExpenseCents <= 1000000000 &&
+      data.foodExpenseCents is int && data.foodExpenseCents >= 0 && data.foodExpenseCents <= 1000000000 &&
+      data.otherExpenseCents is int && data.otherExpenseCents >= 0 && data.otherExpenseCents <= 1000000000 &&
+      data.notes is string && data.notes.size() <= 500 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidGoal(data, goalId) {
+      return data.keys().hasAll([
+        'id', 'ownerId', 'type', 'targetAmountCents', 'period', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'ownerId', 'type', 'targetAmountCents', 'period', 'createdAt', 'updatedAt'
+      ]) &&
+      data.id == goalId && isValidId(data.id) &&
+      data.ownerId == request.auth.uid && isValidId(data.ownerId) &&
+      data.type in ['gross_monthly', 'net_monthly'] &&
+      data.targetAmountCents is int && data.targetAmountCents > 0 && data.targetAmountCents <= 1000000000 &&
+      data.period is string && data.period.size() == 7 && data.period.matches('^\\d{4}-\\d{2}$') &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwnerId(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) &&
+        isOwnerId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isOwnerId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'email', 'language', 'currency', 'dateFormat', 'timezone', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwnerId(userId);
+    }
+
+    match /companies/{companyId} {
+      allow get: if isValidId(companyId) && isOwnerId(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isValidId(companyId) &&
+        isSignedIn() &&
+        isValidCompany(incoming(), companyId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(companyId) &&
+        isSignedIn() &&
+        isValidCompany(incoming(), companyId) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'status', 'updatedAt'])
+        );
+      allow delete: if isValidId(companyId) && isOwnerId(existing().ownerId);
+    }
+
+    match /bankAccounts/{accountId} {
+      allow get: if isValidId(accountId) && isOwnerId(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isValidId(accountId) &&
+        isSignedIn() &&
+        isValidBankAccount(incoming(), accountId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(accountId) &&
+        isSignedIn() &&
+        isValidBankAccount(incoming(), accountId) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'accountType', 'initialBalanceCents', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['bankCode', 'bankName', 'nickname', 'accountType', 'initialBalanceCents', 'status', 'updatedAt'])
+        );
+      allow delete: if isValidId(accountId) && isOwnerId(existing().ownerId);
+    }
+
+    match /records/{recordId} {
+      allow get: if isValidId(recordId) && isOwnerId(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isValidId(recordId) &&
+        isSignedIn() &&
+        isValidWorkRecord(incoming(), recordId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/companies/$(incoming().companyId)) &&
+        get(/databases/$(database)/documents/companies/$(incoming().companyId)).data.ownerId == request.auth.uid &&
+        (!('bankAccountId' in incoming()) || incoming().bankAccountId == '' || (
+          exists(/databases/$(database)/documents/bankAccounts/$(incoming().bankAccountId)) &&
+          get(/databases/$(database)/documents/bankAccounts/$(incoming().bankAccountId)).data.ownerId == request.auth.uid
+        ));
+      allow update: if isValidId(recordId) &&
+        isSignedIn() &&
+        isValidWorkRecord(incoming(), recordId) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'companyId', 'companyName', 'bankAccountId', 'date', 'startTime', 'endTime',
+          'unpaidBreakMinutes', 'grossAmountCents', 'transportExpenseCents', 'foodExpenseCents',
+          'otherExpenseCents', 'notes', 'updatedAt'
+        ]) &&
+        exists(/databases/$(database)/documents/companies/$(incoming().companyId)) &&
+        get(/databases/$(database)/documents/companies/$(incoming().companyId)).data.ownerId == request.auth.uid &&
+        (!('bankAccountId' in incoming()) || incoming().bankAccountId == '' || (
+          exists(/databases/$(database)/documents/bankAccounts/$(incoming().bankAccountId)) &&
+          get(/databases/$(database)/documents/bankAccounts/$(incoming().bankAccountId)).data.ownerId == request.auth.uid
+        ));
+      allow delete: if isValidId(recordId) && isOwnerId(existing().ownerId);
+    }
+
+    match /goals/{goalId} {
+      allow get: if isValidId(goalId) && isOwnerId(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isValidId(goalId) &&
+        isSignedIn() &&
+        isValidGoal(incoming(), goalId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(goalId) &&
+        isSignedIn() &&
+        isValidGoal(incoming(), goalId) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'type', 'targetAmountCents', 'period', 'updatedAt'
+        ]);
+      allow delete: if isValidId(goalId) && isOwnerId(existing().ownerId);
+    }
+  }
+}

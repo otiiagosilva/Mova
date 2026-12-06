@@ -1,0 +1,6 @@
+{
+  "name": "MOVA — Gestão Financeira Pessoal",
+  "description": "Controle de recebimentos, despesas, horários, produtividade e resultados financeiros. Cada ganho conta.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
